@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}</style>
+<title>Scan und Maß</title>
+<meta name="claude:search" content="Handy-Werkzeug mit zwei Reitern: Gegenstände auf einem Foto ausmessen (Lineal, Maßband) und Objekte vom Drehteller als 3D-Modell scannen und als STL speichern.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+/* Layout: eine Spalte, drei Schritte in Reihenfolge: Fotos, Umrisse, Modell */
+:root{--bg:#eef1f2;--panel:#fff;--fg:#14222a;--dim:#55666f;--line:#c9d3d8;--accent:#0b6e8a;--on:#fff;--mask:#ff7a1a;--stage:#dde4e7;
+--head:"Space Grotesk",system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f171b;--panel:#172329;--fg:#e6eef1;--dim:#93a7b0;--line:#2c3d45;--accent:#4cc3dd;--on:#06222b;--stage:#0b1215;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f171b;--panel:#172329;--fg:#e6eef1;--dim:#93a7b0;--line:#2c3d45;--accent:#4cc3dd;--on:#06222b;--stage:#0b1215;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--body)}
+main{max-width:640px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1{font:700 30px/1.1 var(--head);margin:0}h2{font:600 18px var(--head);margin:0}
+p{margin:0}.dim{color:var(--dim);font-size:13px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{font:600 14px var(--body);border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:8px;padding:10px 14px;cursor:pointer;position:relative}
+.btn.main{background:var(--accent);color:var(--on)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.btn:focus-within,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mask);outline-offset:2px}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}
+#thumbs figure{margin:0;position:relative}#thumbs canvas{width:100%;border-radius:6px;display:block}
+#thumbs figcaption{font-size:11px;color:var(--dim);text-align:center;font-variant-numeric:tabular-nums}
+#thumbs button{position:absolute;top:2px;right:2px;border:0;border-radius:50%;width:24px;height:24px;background:var(--panel);color:var(--fg);cursor:pointer}
+label.f{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:14px}
+label.f input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent)}
+label.f output{font-variant-numeric:tabular-nums;color:var(--dim)}
+select,input[type=number]{font:14px var(--body);padding:7px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+input[type=number]{width:90px}
+#view{width:100%;aspect-ratio:1;max-width:100%;background:var(--stage);border-radius:8px;touch-action:none;display:block;cursor:grab}
+progress{width:100%;accent-color:var(--accent)}
+#msg{font-weight:600}
+ol{margin:0;padding-left:20px}summary{cursor:pointer;font-weight:600}
+
+:root{--ref:#e8590c;--m:#1864ab}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--m:#74c0fc}}
+:root[data-theme="dark"]{--m:#74c0fc}
+.tab,#massband{display:flex;flex-direction:column;gap:16px}
+[hidden]{display:none!important}
+nav{display:flex;gap:8px}nav .btn{flex:1}
+#hint{font-weight:600;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+#cv{display:block;width:100%;touch-action:none;border-radius:8px;cursor:crosshair}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+li b{color:var(--m);font-size:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>Scan und Maß</h1>
+<nav aria-label="Werkzeug"><button class="btn main" type="button" id="t-mess" aria-pressed="true">Messen</button><button class="btn" type="button" id="t-scan" aria-pressed="false">3D-Scan</button></nav>
+<div class="tab" id="massband">
+
+
+<ul id="dims" aria-label="Maße des Gegenstands"><li>Breite <b id="dB">–</b></li><li>Tiefe <b id="dT">–</b></li><li>Höhe <span class="row"><b id="dH">–</b><button class="btn" id="useH" type="button" hidden>Als Scan-Höhe</button></span></li></ul>
+<label>Ansicht <select id="ans"><option value="top">1. Von oben (Breite und Tiefe)</option><option value="side">2. Von der Seite (Höhe)</option></select></label>
+<p class="dim" id="how"></p>
+<label id="thickrow">Dicke des Gegenstands in mm <input id="thick" type="number" min="0" placeholder="0"></label>
+<label>Referenz <select id="ref">
+<option value="r:85.6:53.98">Bankkarte (4 Ecken)</option>
+<option value="r:297:210">A4-Blatt (4 Ecken)</option>
+<option value="r:15.8:15.8:9.6">LEGO-Stein 2×2 (4 Ecken oben)</option>
+<option value="l:23.25">1-Euro-Münze (Durchmesser)</option>
+<option value="l:25.75">2-Euro-Münze (Durchmesser)</option>
+<option value="l:0">Eigene bekannte Länge</option>
+</select></label>
+<figure id="legofig" hidden style="margin:0"><svg viewBox="0 0 240 150" style="width:100%;max-width:280px;display:block" role="img" aria-label="LEGO-Stein 2 mal 2 von der Seite mit den vier Antipppunkten"><rect x="40" y="37" width="158" height="96" fill="#d32f2f"/><rect x="56" y="20" width="48" height="17" fill="#d32f2f"/><rect x="134" y="20" width="48" height="17" fill="#d32f2f"/><path d="M40 20H198V133H40Z" fill="none" stroke="var(--ref)" stroke-width="2" stroke-dasharray="6 4"/><circle cx="40" cy="20" r="5" fill="none" stroke="var(--ref)" stroke-width="3"/><circle cx="198" cy="20" r="5" fill="none" stroke="var(--ref)" stroke-width="3"/><circle cx="198" cy="133" r="5" fill="none" stroke="var(--ref)" stroke-width="3"/><circle cx="40" cy="133" r="5" fill="none" stroke="var(--ref)" stroke-width="3"/></svg><figcaption class="dim">LEGO 2×2 von der Seite: 15,8 mm breit, 11,3 mm hoch mit Noppen. Tippe die vier Kreise an. Die oberen liegen auf Höhe der Noppen, senkrecht über den Seitenkanten.</figcaption></figure>
+<label id="ownrow" hidden>Bekannte Länge in mm <input id="own" type="number" min="1" value="100"></label>
+<div class="row"><button class="btn main" id="liveOn" type="button">Live-Kamera starten</button></div>
+<div id="livebox" hidden><video id="video" playsinline muted autoplay style="width:100%;display:block;border-radius:8px;background:#000"></video>
+<div class="row" style="margin-top:8px"><button class="btn main" id="shot" type="button">Auslösen und messen</button><button class="btn" id="liveOff" type="button">Kamera schließen</button></div></div>
+<div class="row">
+<label class="btn">Foto aufnehmen<input id="mcam" type="file" accept="image/*" capture="environment"></label>
+<label class="btn">Foto auswählen<input id="mlib" type="file" accept="image/*"></label>
+</div>
+<p id="hint" role="status"></p>
+<canvas id="cv" aria-label="Foto zum Antippen der Messpunkte"></canvas>
+<div class="row">
+<button class="btn main" id="auto" type="button">Automatisch erkennen</button>
+<button class="btn" id="undo" type="button">Letzten Punkt entfernen</button>
+<button class="btn" id="clearm" type="button">Messungen löschen</button>
+<button class="btn" id="reset" type="button">Alle Punkte neu</button>
+</div>
+<ul id="list"></ul>
+<p class="dim">Genau wird es nur für Strecken, die in derselben Ebene liegen wie die Referenz. Höhen, die zur Kamera hin ragen, werden falsch gemessen. Rechne mit einigen Millimetern Abweichung. Das Foto bleibt auf deinem Gerät.</p>
+</div>
+<div class="tab" id="scanner" hidden>
+<header><p class="dim">Fotos rundherum machen, Modell berechnen, als STL speichern. Deine Fotos werden nur auf deinem Gerät verarbeitet.</p></header>
+
+<section><details><summary>So fotografierst du richtig</summary>
+<ol>
+<li>Handy fest aufstellen (Stativ oder Bücherstapel). Es darf sich nicht mehr bewegen.</li>
+<li>Objekt mittig auf einen Drehteller oder ein rundes Blatt stellen. Dahinter eine einfarbige Fläche, die sich deutlich vom Objekt abhebt.</li>
+<li>Ein Foto ohne Objekt machen (Hintergrundfoto). Das verbessert die Erkennung stark.</li>
+<li>Objekt in gleichen Schritten drehen und jedes Mal fotografieren: 24 Fotos zu je 15°. Genau eine volle Runde, ohne das Startbild zu wiederholen.</li>
+<li>Gleichmäßiges Licht, kein Blitz, möglichst wenig Schatten.</li>
+</ol></details></section>
+
+<section>
+<h2>1. Fotos</h2>
+<div class="row">
+<label class="btn main">Foto aufnehmen<input id="cam" type="file" accept="image/*" capture="environment"></label>
+<label class="btn">Aus Galerie wählen<input id="lib" type="file" accept="image/*" multiple></label>
+</div>
+<div class="row">
+<label class="btn">Hintergrundfoto (ohne Objekt)<input id="bg" type="file" accept="image/*"></label>
+<button class="btn" id="clear" type="button">Alle löschen</button>
+</div>
+<p class="dim" id="status">Noch keine Fotos. Unten siehst du ein Beispielmodell.</p>
+</section>
+
+<section>
+<h2>2. Umrisse prüfen</h2>
+<p class="dim">Orange markiert, was als Objekt erkannt wird. Nur das Objekt sollte orange sein.</p>
+<div id="thumbs"></div>
+<label class="f"><span>Empfindlichkeit (kleiner erkennt mehr)</span><output></output><input id="thr" type="range" min="8" max="120" value="38"></label>
+<label class="f"><span>Unten ausblenden (Drehteller)</span><output></output><input id="crop" type="range" min="0" max="50" value="0"></label>
+</section>
+
+<section>
+<h2>3. Modell berechnen</h2>
+<label class="f"><span>Blickwinkel der Kamera von oben (Grad)</span><output></output><input id="elev" type="range" min="0" max="45" value="15"></label>
+<label class="f"><span>Drehachse verschieben (Pixel)</span><output></output><input id="axis" type="range" min="-60" max="60" value="0"></label>
+<label class="f"><span>Erlaubte Ausreißer-Fotos</span><output></output><input id="tol" type="range" min="0" max="4" value="1"></label>
+<div class="row">
+<label>Drehrichtung <select id="dir"><option value="1">gegen den Uhrzeigersinn</option><option value="-1">im Uhrzeigersinn</option></select></label>
+<label>Zoom <select id="zoom"><option>1</option><option>2</option><option>3</option></select></label>
+<label>Detail <select id="res"><option value="96">schnell</option><option value="144" selected>mittel</option><option value="192">fein</option></select></label>
+</div>
+<button class="btn main" id="go" type="button" disabled>Modell berechnen</button>
+<progress id="prog" value="0" max="1" hidden></progress>
+<p id="msg" role="status">Beispielmodell: eine Tasse aus 24 künstlichen Umrissen</p>
+<div style="position:relative"><canvas id="view" aria-label="3D-Vorschau, zum Drehen ziehen"></canvas><canvas id="axes" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas></div>
+<p class="dim">Zum Drehen ziehen.</p>
+<ul aria-label="Maße des 3D-Modells"><li>Breite (längere Seite) <b id="sB">–</b></li><li>Tiefe <b id="sT">–</b></li><li>Höhe <b id="sH">–</b></li></ul>
+<div class="row"><label>Breite mm <input id="mmB" type="number" min="1" placeholder="auto"></label><label>Tiefe mm <input id="mmT" type="number" min="1" placeholder="auto"></label><label>Höhe mm <input id="mm" type="number" value="100" min="1"></label></div>
+<p class="dim">Gemessene Werte aus „Messen“ erscheinen hier von selbst. Leere Felder rechnet die App aus der Höhe.</p>
+<div class="row"><button class="btn main" id="save" type="button" hidden>STL speichern</button></div>
+<p class="dim" id="savemsg"></p>
+</section>
+<p class="dim">Grenzen: Aus Umrissen lässt sich keine Vertiefung erkennen, die nie im Umriss auftaucht (z. B. das Innere einer Tasse). Das Modell hat keine Farben.</p>
+</div>
+</main>
+<script>
+function openTab(scan){for(const[id,btn,on]of[['massband','t-mess',!scan],['scanner','t-scan',scan]]){document.getElementById(id).hidden=!on;const b=document.getElementById(btn);b.classList.toggle('main',on);b.setAttribute('aria-pressed',on)}dispatchEvent(new Event('resize'))}
+document.getElementById('t-mess').onclick=()=>openTab(false);document.getElementById('t-scan').onclick=()=>openTab(true);
+function useHeight(mm){document.getElementById('mm').value=Math.max(1,mm);document.getElementById('mm').dispatchEvent(new Event('input'));openTab(true);const el=document.getElementById('mm');el.scrollIntoView({block:'center'});document.getElementById('savemsg').textContent='Höhe aus der Messung übernommen: '+mm+' mm'}
+</script>
+<script>(()=>{
+const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
+let img,pts=[],drag=-1,example=true,note='';
+const dims={B:null,T:null,H:null};
+const side=()=>$('ans').value==='side';
+/* Die Oberseite eines dicken Gegenstands ist näher an der Kamera als die Referenz (1x-Zoom, unbeschnitten) */
+let camD=0;
+const factor=D=>{const h=+$('thick').value||0;return D>0&&h>0?(D-Math.min(h,D/2))/D:1};
+function distance(){const R=ref(),d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),f=.75*Math.max(cv.width,cv.height);if(pts.length<R.n)return 0;
+ if(R.n===2)return f*R.len/d(pts[0],pts[1]);
+ const q=pts.slice(0,4),cx=q.reduce((s,p)=>s+p.x,0)/4,cy=q.reduce((s,p)=>s+p.y,0)/4;q.sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx));
+ return f*2*(R.w+R.h)/q.reduce((s,p,i)=>s+d(p,q[(i+1)%4]),0)+(R.z||0)}
+function showDims(){for(const k in dims)$('d'+k).textContent=dims[k]?fmt(dims[k]*(k==='H'?1:factor(camD))):'–';$('useH').hidden=!dims.H;
+ for(const[k,id]of[['B','mmB'],['T','mmT'],['H','mm']]){if(!dims[k])continue;const v=Math.round(dims[k]*(k==='H'?1:factor(camD)));
+  if(v>0&&sent[k]!==v){sent[k]=v;$(id).value=v;$(id).dispatchEvent(new Event('input'))}}}
+const sent={}
+function how(){$('thickrow').hidden=side();
+ const lego=$('ref').value.startsWith('r:15.8');$('legofig').hidden=!(side()&&lego);
+ $('ref').querySelector('option[value^="r:15.8"]').textContent=side()?'LEGO-Stein 2×2 von der Seite (4 Ecken)':'LEGO-Stein 2×2 von oben (4 Ecken)';$('how').textContent=side()?'Gegenstand und Referenz nebeneinander aufrecht hinstellen, gleich weit von der Kamera entfernt. Handy gerade auf halber Höhe des Gegenstands halten. Wand und Unterlage sollten dieselbe Farbe haben, zum Beispiel ein großes Blatt, das die Wand hochgeht.':'Referenz flach neben den Gegenstand legen, ohne Berührung. Einfarbiger Untergrund, senkrecht von oben fotografieren.'}
+const ref=()=>{let[t,a,b,z]=$('ref').value.split(':');if(side()&&+z){b=11.3;z=0} /* LEGO von der Seite: 9,6 mm plus Noppen */return t==='r'?{n:4,w:+a,h:+b,z:+z||0}:{n:2,len:+a||+$('own').value}};
+/* Homographie: Bildpunkte -> Millimeter */
+function solve(A){const n=A.length;for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];
+ if(Math.abs(A[c][c])<1e-12)return null;for(let r=0;r<n;r++)if(r!==c){const f=A[r][c]/A[c][c];for(let k=c;k<=n;k++)A[r][k]-=f*A[c][k]}}
+ return A.map((r,i)=>r[n]/r[i])}
+function mapper(){const R=ref();if(pts.length<R.n)return null;const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ if(R.n===2){const s=R.len/d(pts[0],pts[1]);return isFinite(s)&&s>0?p=>({x:p.x*s,y:p.y*s}):null}
+ const q=pts.slice(0,4),cx=q.reduce((s,p)=>s+p.x,0)/4,cy=q.reduce((s,p)=>s+p.y,0)/4;
+ q.sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx));
+ /* Seitenansicht: gleichmäßiger Maßstab, kleine Eckenfehler werden sonst stark vergrößert */
+ if(side()){const s=2*(R.w+R.h)/q.reduce((s,p,i)=>s+d(p,q[(i+1)%4]),0);return p=>({x:p.x*s,y:p.y*s})}
+ if(d(q[0],q[1])+d(q[2],q[3])<d(q[1],q[2])+d(q[3],q[0]))q.push(q.shift());
+ /* erhöhte Referenz (LEGO): Oberseite liegt näher an der Kamera als der Tisch */
+ let k=1;if(R.z){const side=q.reduce((s,p,i)=>s+d(p,q[(i+1)%4]),0)/4,D=.75*Math.max(cv.width,cv.height)*R.w/side;k=(D+R.z)/D}
+ const T=[[0,0],[R.w*k,0],[R.w*k,R.h*k],[0,R.h*k]],A=[];
+ q.forEach((p,i)=>{const[X,Y]=T[i];A.push([p.x,p.y,1,0,0,0,-X*p.x,-X*p.y,X],[0,0,0,p.x,p.y,1,-Y*p.x,-Y*p.y,Y])});
+ const h=solve(A);return h&&(p=>{const w=h[6]*p.x+h[7]*p.y+1;return{x:(h[0]*p.x+h[1]*p.y+h[2])/w,y:(h[3]*p.x+h[4]*p.y+h[5])/w}})}
+const fmt=mm=>(mm/10).toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})+' cm';
+const unit=()=>cv.width/(cv.clientWidth||cv.width);
+function line(a,b,col){const u=unit();g.lineWidth=5*u;g.strokeStyle='#fff';g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();g.lineWidth=2.5*u;g.strokeStyle=col;g.stroke()}
+function dot(p,col){const u=unit();g.beginPath();g.arc(p.x,p.y,8*u,0,7);g.lineWidth=4*u;g.strokeStyle='#fff';g.stroke();g.lineWidth=2*u;g.strokeStyle=col;g.stroke();g.fillStyle=col;g.fillRect(p.x-u,p.y-u,2*u,2*u)}
+function label(t,x,y){const u=unit();g.font=`bold ${14*u}px system-ui`;const w=g.measureText(t).width+10*u;x=Math.max(w/2,Math.min(cv.width-w/2,x));
+ g.fillStyle='#fff';g.fillRect(x-w/2,y-11*u,w,22*u);g.fillStyle='#111';g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+function draw(){if(!img)return;const R=ref(),M=mapper();g.drawImage(img,0,0,cv.width,cv.height);
+ const q=pts.slice(0,R.n);
+ if(q.length===R.n&&R.n===4){const cx=q.reduce((s,p)=>s+p.x,0)/4,cy=q.reduce((s,p)=>s+p.y,0)/4,o=[...q].sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx));o.forEach((p,i)=>line(p,o[(i+1)%4],'#e8590c'))}
+ else if(q.length===2&&R.n===2)line(q[0],q[1],'#e8590c');
+ q.forEach(p=>dot(p,'#e8590c'));
+ const list=$('list');list.textContent='';
+ const c=side()||example?1:factor(distance());
+ for(let i=R.n,n=1;i<pts.length;i+=2,n++){const a=pts[i],b=pts[i+1];dot(a,'#1864ab');if(!b)break;line(a,b,'#1864ab');dot(b,'#1864ab');
+  if(!M)continue;const A=M(a),B=M(b),t=fmt(Math.hypot(A.x-B.x,A.y-B.y)*c);const f=n%2?.22:.5;label(n+': '+t,a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f);
+  const li=document.createElement('li'),s=document.createElement('span'),v=document.createElement('b');s.textContent=(example?'Beispiel-Messung ':'Messung ')+n;v.textContent=t;li.append(s,v);if(!example){const u=document.createElement('button'),len=Math.round(Math.hypot(A.x-B.x,A.y-B.y)*c);u.type='button';u.className='btn';u.textContent='Als Scan-Höhe';u.onclick=()=>useHeight(len);li.append(u)}list.append(li)}
+ if(!example){const len=i=>{if(!M||pts.length<R.n+2*i+2)return null;const A=M(pts[R.n+2*i]),B=M(pts[R.n+2*i+1]);return Math.hypot(A.x-B.x,A.y-B.y)};
+  if(side()){dims.H=len(0);if(dims.H&&!typed)$('thick').value=Math.round(dims.H)}else{camD=distance();const a=len(0),b=len(1);dims.B=a&&b?Math.max(a,b):a;dims.T=a&&b?Math.min(a,b):null}showDims()}
+ const k=pts.length;
+ $('hint').textContent=(example?'Beispiel. Nimm ein eigenes Foto auf. ':'')+note+(k<R.n?(R.n===4?`Tippe die Ecken der Referenz an (${k+1} von 4).`:`Tippe die beiden Enden der Referenzlänge an (${k+1} von 2).`):!M?'Die Referenz ist ungültig. Prüfe die Punkte und die Länge.':(k-R.n)%2?'Tippe das Ende der Strecke an.':'Tippe den Anfang einer Strecke an.');
+ if(drag>=0){const p=pts[drag],u=unit(),r=55*u,x=p.x<cv.width/2?cv.width-r-6*u:r+6*u,y=r+6*u;g.save();g.beginPath();g.arc(x,y,r,0,7);g.clip();g.fillStyle='#000';g.fill();
+  const z=cv.width/img.width;g.drawImage(img,(p.x-r/3)/z,(p.y-r/3)/z,r/1.5/z,r/1.5/z,x-r,y-r,2*r,2*r);g.restore();
+  g.strokeStyle='#fff';g.lineWidth=3*u;g.beginPath();g.arc(x,y,r,0,7);g.stroke();g.strokeStyle='#e8590c';g.lineWidth=u;g.beginPath();g.moveTo(x-14*u,y);g.lineTo(x+14*u,y);g.moveTo(x,y-14*u);g.lineTo(x,y+14*u);g.stroke()}}
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:Math.max(0,Math.min(cv.width,(e.clientX-r.left)*cv.width/r.width)),y:Math.max(0,Math.min(cv.height,(e.clientY-r.top)*cv.height/r.height))}};
+let grab={x:0,y:0};
+cv.onpointerdown=e=>{const p=pos(e),u=unit();let best=-1,bd=22*u;pts.forEach((q,i)=>{const d=Math.hypot(q.x-p.x,q.y-p.y);if(d<bd){bd=d;best=i}});
+ if(best<0){pts.push(p);best=pts.length-1;grab={x:0,y:0}}else grab={x:pts[best].x-p.x,y:pts[best].y-p.y};
+ drag=best;cv.setPointerCapture(e.pointerId);draw()};
+cv.onpointermove=e=>{if(drag<0)return;const p=pos(e);pts[drag]={x:p.x+grab.x,y:p.y+grab.y};draw()};
+cv.onpointerup=cv.onpointercancel=()=>{drag=-1;draw()};
+function setImage(source,w,h){img=source;cv.hidden=false;const s=Math.min(1,1600/Math.max(w,h));cv.width=Math.round(w*s);cv.height=Math.round(h*s);draw()}
+function open(e){const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f),i=new Image();
+ i.onload=()=>{URL.revokeObjectURL(u);example=false;pts=[];note='';setImage(i,i.width,i.height);auto()};
+ i.onerror=()=>{URL.revokeObjectURL(u);$('hint').textContent='Das Bild konnte nicht gelesen werden. Wähle ein JPG- oder PNG-Foto.'};i.src=u}
+$('mcam').onchange=$('mlib').onchange=open;
+$('ref').onchange=()=>{$('ownrow').hidden=$('ref').value!=='l:0';pts=[];note='';how();if(example)draw();else auto()};
+$('auto').onclick=auto;
+/* ---------- Live-Kamera ---------- */
+let stream=null;
+function stopLive(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('livebox').hidden=true;$('liveOn').hidden=false}
+$('liveOn').onclick=async()=>{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('hint').textContent='Keine Kamera verfügbar. Die Seite muss über eine https-Adresse geöffnet werden.';return}
+ $('liveOn').hidden=true;
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
+  $('video').srcObject=stream;$('livebox').hidden=false;await $('video').play()}
+ catch(e){stopLive();$('hint').textContent=e.name==='NotAllowedError'?'Kamerazugriff abgelehnt. Erlaube die Kamera in den Browser-Einstellungen für diese Seite.':'Die Kamera konnte nicht gestartet werden ('+e.name+').'}};
+$('shot').onclick=()=>{const v=$('video');if(!v.videoWidth)return;const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+ stopLive();example=false;pts=[];note='';setImage(c,c.width,c.height);auto();cv.scrollIntoView({block:'center'})};
+$('liveOff').onclick=stopLive;
+$('ans').addEventListener('change',stopLive);document.getElementById('t-scan').addEventListener('click',stopLive);
+addEventListener('pagehide',stopLive);
+$('ans').onchange=()=>{img=null;example=false;pts=[];note='';drag=-1;cv.hidden=true;$('list').textContent='';how();
+ $('hint').textContent=side()?'Nimm jetzt das Foto von der Seite auf.':'Nimm das Foto von oben auf.'};
+$('useH').onclick=()=>useHeight(Math.round(dims.H));
+how();
+$('own').oninput=draw;
+let typed=false;$('thick').oninput=()=>{typed=$('thick').value!=='';draw();showDims()};
+$('undo').onclick=()=>{pts.pop();draw()};
+$('clearm').onclick=()=>{pts=pts.slice(0,ref().n);draw()};
+$('reset').onclick=()=>{pts=[];note='';draw()};
+/* ---------- Automatische Erkennung ---------- */
+function hull(p){p.sort((a,b)=>a.x-b.x||a.y-b.y);const c=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x),half=q=>{const r=[];for(const v of q){while(r.length>1&&c(r[r.length-2],r[r.length-1],v)<=0)r.pop();r.push(v)}r.pop();return r};return half(p).concat(half([...p].reverse()))}
+function minRect(H){let best;for(let i=0;i<H.length;i++){const a=H[i],b=H[(i+1)%H.length],l=Math.hypot(b.x-a.x,b.y-a.y);if(!l)continue;const ux=(b.x-a.x)/l,uy=(b.y-a.y)/l;
+ let u0=1e12,u1=-1e12,v0=1e12,v1=-1e12;for(const p of H){const u=p.x*ux+p.y*uy,v=p.y*ux-p.x*uy;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)}
+ const area=(u1-u0)*(v1-v0);if(!best||area<best.area){const P=(u,v)=>({x:u*ux-v*uy,y:u*uy+v*ux});
+  let c=[P(u0,v0),P(u1,v0),P(u1,v1),P(u0,v1)],L=u1-u0,S=v1-v0;if(S>L){c.push(c.shift());[L,S]=[S,L]}
+  best={area,c,L,S}}}return best}
+const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+/* Ecken: Geraden an die vier Seiten anpassen und schneiden (gleicht runde Ecken aus) */
+function corners(edge,R){const lines=R.c.map((a,i)=>{const b=R.c[(i+1)%4],l=Math.hypot(b.x-a.x,b.y-a.y),ux=(b.x-a.x)/l,uy=(b.y-a.y)/l;
+ const near=edge.filter(p=>{const u=((p.x-a.x)*ux+(p.y-a.y)*uy)/l,v=Math.abs((p.y-a.y)*ux-(p.x-a.x)*uy);return u>.15&&u<.85&&v<R.S*.1});
+ if(near.length<5)return null;const mx=near.reduce((s,p)=>s+p.x,0)/near.length,my=near.reduce((s,p)=>s+p.y,0)/near.length;
+ let xx=0,xy=0,yy=0;for(const p of near){xx+=(p.x-mx)**2;xy+=(p.x-mx)*(p.y-my);yy+=(p.y-my)**2}
+ const t=.5*Math.atan2(2*xy,xx-yy);return{x:mx,y:my,dx:Math.cos(t),dy:Math.sin(t)}});
+ if(lines.includes(null))return R.c;
+ return lines.map((l,i)=>{const k=lines[(i+3)%4],den=k.dx*l.dy-k.dy*l.dx;if(Math.abs(den)<1e-6)return R.c[i];const t=((l.x-k.x)*l.dy-(l.y-k.y)*l.dx)/den;return{x:k.x+t*k.dx,y:k.y+t*k.dy}})}
+function blobs(){const s=Math.min(1,600/Math.max(cv.width,cv.height)),w=Math.round(cv.width*s),h=Math.round(cv.height*s),c=document.createElement('canvas');c.width=w;c.height=h;
+ const x=c.getContext('2d');x.drawImage(img,0,0,w,h);const d=x.getImageData(0,0,w,h).data,border=[[],[],[]];
+ for(let i=0;i<w*h;i++){const X=i%w,Y=(i/w)|0;if(X<4||Y<4||X>w-5||Y>h-5)for(let k=0;k<3;k++)border[k].push(d[i*4+k])}
+ const bg=border.map(a=>a.sort((a,b)=>a-b)[a.length>>1]),diff=new Uint8Array(w*h),hist=new Array(256).fill(0);
+ /* Seitenansicht: Wand und Tisch dürfen verschiedene Farben haben, Vergleich je Zeile mit dem linken und rechten Rand */
+ const med=(y,x0)=>[0,1,2].map(k=>{const a=[];for(let X=x0;X<x0+7;X++)a.push(d[(y*w+X)*4+k]);return a.sort((a,b)=>a-b)[3]});
+ const dist=(i,c)=>{const r=d[i*4]-c[0],gg=d[i*4+1]-c[1],b=d[i*4+2]-c[2],l=(r+gg+b)/3;return Math.hypot(r-l,gg-l,b-l)*1.4+Math.abs(l)*.8};
+ /* nächster Farbton zwischen linkem und rechtem Rand, erfasst auch die weiche Tischkante */
+ const between=(i,a,b)=>{let n=0,m=0;for(let k=0;k<3;k++){n+=(d[i*4+k]-a[k])*(b[k]-a[k]);m+=(b[k]-a[k])**2}const s=m?Math.max(0,Math.min(1,n/m)):0;return a.map((v,k)=>v+s*(b[k]-v))};
+ let rows=null;if(side()){rows=[];for(let y=0;y<h;y++)rows.push([med(y,0),med(y,w-7)])}
+ for(let i=0;i<w*h;i++){const y=(i/w)|0;diff[i]=Math.min(255,dist(i,rows?between(i,rows[y][0],rows[y][1]):bg));hist[diff[i]]++}
+ /* Schwelle nach Otsu */
+ let sum=0;hist.forEach((n,i)=>sum+=n*i);let n0=0,s0=0,bv=0,T=30;for(let t=0;t<255;t++){n0+=hist[t];s0+=t*hist[t];const n1=w*h-n0;if(!n0||!n1)continue;const v=n0*n1*(s0/n0-(sum-s0)/n1)**2;if(v>bv){bv=v;T=t}}
+ T=Math.max(22,Math.min(70,T*.8));
+ const seen=new Uint8Array(w*h),out=[];
+ for(let i=0;i<w*h;i++){if(seen[i]||diff[i]<=T)continue;const st=[i],edge=[];seen[i]=1;let area=0,touch=false;
+  while(st.length){const p=st.pop(),X=p%w,Y=(p/w)|0;area++;if(X<2||Y<2||X>w-3||Y>h-3)touch=true;let rim=false;
+   for(const q of [X?p-1:-1,X<w-1?p+1:-1,Y?p-w:-1,Y<h-1?p+w:-1]){if(q<0||diff[q]<=T){rim=true;continue}if(!seen[q]){seen[q]=1;st.push(q)}}
+   if(rim)for(const[a,b]of[[0,0],[1,0],[0,1],[1,1]])edge.push({x:(X+a)/s,y:(Y+b)/s})}
+  if(touch||area<w*h*.003)continue;const H=hull(edge.slice()),R=minRect(H);
+  let ha=0;H.forEach((p,i)=>{const q=H[(i+1)%H.length];ha+=p.x*q.y-q.x*p.y});
+  out.push({edge,H,R,area:area/s/s,rect:Math.abs(ha)/2/R.area,aspect:R.L/R.S})}
+ return out}
+function auto(){const R=ref();if(!img)return;pts=[];
+ if($('ref').value==='l:0'){note='Bei einer eigenen Länge musst du selbst tippen. ';return draw()}
+ const all=blobs();let cand,target=1;
+ if(R.n===4){target=R.w/R.h;cand=all.filter(b=>b.rect>.88&&Math.abs(b.aspect/target-1)<.18)}
+ else cand=all.filter(b=>b.rect>.72&&b.rect<.86&&b.aspect<1.15);
+ cand.sort((a,b)=>Math.abs(a.aspect-target)-Math.abs(b.aspect-target));const r=cand[0];
+ if(!r){note='Die Referenz wurde nicht automatisch erkannt. Sie muss ganz im Bild sein, frei liegen und sich vom Untergrund abheben. ';return draw()}
+ pts=R.n===4?corners(r.edge,r.R):[mid(r.R.c[0],r.R.c[3]),mid(r.R.c[1],r.R.c[2])];
+ const M=mapper(),objs=all.filter(b=>b!==r).sort((a,b)=>b.area-a.area).slice(0,3);
+ if(!M){pts=[];note='Die Referenz wurde nicht sauber erkannt. ';return draw()}
+ let back;if(R.n===4){const src=pts.map(M),A=[];src.forEach((p,i)=>{const q=pts[i];A.push([p.x,p.y,1,0,0,0,-q.x*p.x,-q.x*p.y,q.x],[0,0,0,p.x,p.y,1,-q.y*p.x,-q.y*p.y,q.y])});
+  const h=solve(A);back=p=>{const w=h[6]*p.x+h[7]*p.y+1;return{x:(h[0]*p.x+h[1]*p.y+h[2])/w,y:(h[3]*p.x+h[4]*p.y+h[5])/w}}}
+ else{const k=M({x:1,y:0}).x;back=p=>({x:p.x/k,y:p.y/k})}
+ for(const o of side()?objs.slice(0,1):objs){const c=minRect(hull(o.H.map(M))).c,a=[mid(c[0],c[3]),mid(c[1],c[2])].map(back),b=[mid(c[0],c[1]),mid(c[3],c[2])].map(back);
+  if(side()){const steep=q=>Math.abs(q[1].y-q[0].y)/(Math.hypot(q[1].x-q[0].x,q[1].y-q[0].y)||1);pts.push(...(steep(a)>steep(b)?a:b))}else pts.push(...a,...b)}
+ note=objs.length?'Automatisch erkannt. Prüfe die Punkte und zieh sie bei Bedarf zurecht. ':'Referenz erkannt, aber kein Gegenstand. ';draw()}
+addEventListener('resize',draw);
+/* Beispielbild: Bankkarte (4 px = 1 mm) und ein Stift von 14 cm */
+const ex=document.createElement('canvas');ex.width=800;ex.height=700;const x=ex.getContext('2d');
+x.fillStyle='#d9d3c4';x.fillRect(0,0,800,700);
+x.fillStyle='#2b4a7a';x.fillRect(230,100,342,216);x.fillStyle='#d8b65a';x.fillRect(265,170,54,42);
+x.fillStyle='#e2a11b';x.fillRect(120,470,500,44);x.beginPath();x.moveTo(620,470);x.lineTo(680,492);x.lineTo(620,514);x.fillStyle='#8a5a32';x.fill();
+pts=[[230,100],[572,100],[572,316],[230,316],[120,492],[680,492]].map(([a,b])=>({x:a,y:b}));
+setImage(ex,800,700);
+})();</script>
+<script>(()=>{
+const $=id=>document.getElementById(id), tick=()=>new Promise(r=>setTimeout(r));
+let photos=[], background=null, mesh=null, busy=false;
+
+/* ---------- Fotos und Umrisse ---------- */
+function load(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{const s=Math.min(1,640/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);const x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res({w:c.width,h:c.height,d:x.getImageData(0,0,c.width,c.height).data})};
+ im.onerror=()=>{URL.revokeObjectURL(u);rej()};im.src=u})}
+function components(m,w,h,val){const lab=new Int32Array(w*h),sizes=[0],edge=[false],st=[];
+ for(let i=0;i<w*h;i++){if(m[i]!==val||lab[i])continue;const id=sizes.length;let n=0,e=false;lab[i]=id;st.push(i);
+  while(st.length){const p=st.pop(),x=p%w,y=(p/w)|0;n++;if(!x||!y||x===w-1||y===h-1)e=true;
+   for(const q of [x?p-1:-1,x<w-1?p+1:-1,y?p-w:-1,y<h-1?p+w:-1])if(q>=0&&m[q]===val&&!lab[q]){lab[q]=id;st.push(q)}}
+  sizes.push(n);edge.push(e)}
+ return{lab,sizes,edge}}
+function segment(p){const{w,h,d}=p,T=+$('thr').value,cut=h*(1-$('crop').value/100);
+ const useBg=background&&background.w===w&&background.h===h;let ref;
+ if(!useBg){const s=[[],[],[]];const add=(x,y)=>{for(let c=0;c<3;c++)s[c].push(d[(y*w+x)*4+c])};
+  for(let x=0;x<w;x+=4){add(x,0);add(x,3)}for(let y=0;y<h*.7;y+=4){add(0,y);add(w-1,y)}
+  ref=s.map(a=>a.sort((a,b)=>a-b)[a.length>>1])}
+ const m=new Uint8Array(w*h);
+ for(let i=0;i<w*h&&((i/w)|0)<cut;i++){const o=i*4,b=useBg?background.d:ref,k=useBg?o:0;
+  const r=d[o]-b[k],g=d[o+1]-b[k+1],bl=d[o+2]-b[k+2],l=(r+g+bl)/3;
+  m[i]=Math.hypot(r-l,g-l,bl-l)*1.4+Math.abs(l)*.8>T?1:0}
+ const c=components(m,w,h,1);let best=0;for(let i=1;i<c.sizes.length;i++)if(c.sizes[i]>(c.sizes[best]||0))best=i;
+ for(let i=0;i<w*h;i++)m[i]=best&&c.lab[i]===best?1:0;
+ const holes=components(m,w,h,0),max=(c.sizes[best]||0)*.005;
+ for(let i=0;i<w*h;i++){const l=holes.lab[i];if(l&&!holes.edge[l]&&holes.sizes[l]<max)m[i]=1}
+ return m}
+function drawThumbs(){const box=$('thumbs');box.textContent='';
+ photos.forEach((p,n)=>{p.m=segment(p);const f=document.createElement('figure'),c=document.createElement('canvas');c.width=p.w;c.height=p.h;
+  const im=new ImageData(new Uint8ClampedArray(p.d),p.w,p.h);
+  for(let i=0;i<p.m.length;i++)if(p.m[i]){const o=i*4;im.data[o]=(im.data[o]+510)/3;im.data[o+1]=(im.data[o+1]+244)/3;im.data[o+2]=(im.data[o+2]+52)/3}
+  c.getContext('2d').putImageData(im,0,0);
+  const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Foto '+(n+1)+' löschen');b.onclick=()=>{if(busy)return;photos.splice(n,1);refresh()};
+  const t=document.createElement('figcaption');t.textContent=(n+1)+' · '+Math.round(n*360/photos.length)+'°';
+  f.append(c,b,t);box.append(f)})}
+function refresh(){drawThumbs();const n=photos.length;
+ const mixed=photos.some(p=>p.w!==photos[0].w||p.h!==photos[0].h);
+ const bgBad=background&&n&&(background.w!==photos[0].w||background.h!==photos[0].h);
+ $('go').disabled=busy||n<8||mixed;
+ $('status').textContent=(n?n+(n===1?' Foto':' Fotos'):'Noch keine Fotos')+(background?' · Hintergrundfoto geladen':'')+
+  (mixed?'. Alle Fotos müssen dasselbe Format haben (nicht zwischen hoch und quer wechseln).':bgBad?'. Das Hintergrundfoto hat ein anderes Format und wird ignoriert.':n<8?'. Mindestens 8 nötig, besser 24.':'. Bereit.')}
+async function addFiles(input,sort){let files=[...input.files];if(sort)files.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+ input.value='';let bad=0;for(const f of files){try{photos.push(await load(f))}catch{bad++}}
+ refresh();if(bad)$('status').textContent+=' '+bad+' Datei(en) konnten nicht gelesen werden.'}
+$('cam').onchange=e=>addFiles(e.target);$('lib').onchange=e=>addFiles(e.target,true);
+$('bg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{background=await load(f);refresh()}catch{$('status').textContent='Das Hintergrundfoto konnte nicht gelesen werden.'}};
+$('clear').onclick=()=>{if(busy)return;photos=[];background=null;refresh()};
+for(const i of document.querySelectorAll('input[type=range]')){const o=i.parentNode.querySelector('output');o.textContent=i.value;
+ i.oninput=()=>o.textContent=i.value;if(i.id==='thr'||i.id==='crop')i.onchange=()=>{if(!busy)refresh()}}
+
+/* ---------- Berechnung ---------- */
+async function reconstruct(views,o,progress){
+ const{w,h}=views[0],D=.75*Math.max(w,h)*o.zoom,phi=o.elev*Math.PI/180,cp=Math.cos(phi),sp=Math.sin(phi);
+ let top=h,bot=0,sum=0;const boxes=views.map(v=>{let a=w,b=-1;for(let i=0;i<v.m.length;i++)if(v.m[i]){const x=i%w,y=(i/w)|0;if(x<a)a=x;if(x>b)b=x;if(y<top)top=y;if(y>bot)bot=y}
+  if(b<0)throw Error('Auf mindestens einem Foto wurde kein Objekt erkannt. Ändere die Empfindlichkeit.');sum+=(a+b)/2;return[a,b]});
+ const cx=sum/views.length+o.axis,cy=(top+bot)/2;
+ const R=Math.max(...boxes.map(([a,b])=>Math.max(cx-a,b-cx)))*1.1,H=((bot-top)/2/cp+R*Math.tan(phi))*1.1;
+ const s=2*Math.max(R,H)/o.res,nx=Math.ceil(2*R/s)+5,ny=Math.ceil(2*H/s)+5,nz=nx;
+ const x0=-(nx-1)*s/2,y0=-(ny-1)*s/2,z0=x0,miss=new Uint8Array(nx*ny*nz);
+ for(let n=0;n<views.length;n++){const th=o.dir*n*2*Math.PI/views.length,c=Math.cos(th),sn=Math.sin(th),m=views[n].m;
+  for(let k=2;k<nz-2;k++)for(let j=2;j<ny-2;j++)for(let i=2;i<nx-2;i++){const id=i+nx*(j+ny*k);if(miss[id]>o.tol)continue;
+   const x=x0+i*s,y=y0+j*s,z=z0+k*s,xr=x*c+z*sn,zr=z*c-x*sn,f=D/(D-y*sp-zr*cp);
+   const u=Math.round(cx+xr*f),v=Math.round(cy-(y*cp-zr*sp)*f);
+   if(u<0||v<0||u>=w||v>=h||!m[v*w+u])miss[id]++}
+  progress((n+1)/views.length*.85);await tick()}
+ let occ=new Uint8Array(nx*ny*nz);
+ for(let k=2;k<nz-2;k++)for(let j=2;j<ny-2;j++)for(let i=2;i<nx-2;i++){const id=i+nx*(j+ny*k);if(miss[id]<=o.tol)occ[id]=1}
+ /* nur das größte zusammenhängende Stück behalten */
+ const off=[1,-1,nx,-nx,nx*ny,-nx*ny],seen=new Uint8Array(occ.length);let best=[];
+ for(let p=0;p<occ.length;p++){if(!occ[p]||seen[p])continue;const part=[p];seen[p]=1;
+  for(let h2=0;h2<part.length;h2++)for(const d of off){const q=part[h2]+d;if(occ[q]&&!seen[q]){seen[q]=1;part.push(q)}}
+  if(part.length>best.length)best=part}
+ if(!best.length)throw Error('Es blieb nichts übrig. Prüfe die Umrisse, die Drehachse oder erlaube mehr Ausreißer.');
+ let f=new Float32Array(occ.length);for(const p of best)f[p]=1;
+ const g=f.slice();for(let k=1;k<nz-1;k++)for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const p=i+nx*(j+ny*k);let t=f[p]*2;for(const d of off)t+=f[p+d];g[p]=t/8}
+ progress(.92);await tick();
+ return surfaceNets(g,nx,ny,nz,s,x0,y0,z0)}
+function surfaceNets(f,nx,ny,nz,s,x0,y0,z0){
+ const vid=new Int32Array(f.length).fill(-1),V=[],T=[],st=[1,nx,nx*ny],corner=[];
+ for(let c=0;c<8;c++)corner.push([c&1,c>>1&1,c>>2&1]);const edges=[];
+ for(let a=0;a<8;a++)for(const b of [1,2,4])if(!(a&b))edges.push([a,a|b]);
+ for(let k=0;k<nz-1;k++)for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const p=i+nx*(j+ny*k);
+  const v=corner.map(c=>f[p+c[0]+c[1]*nx+c[2]*nx*ny]);let x=0,y=0,z=0,n=0;
+  for(const[a,b]of edges){if((v[a]>.5)===(v[b]>.5))continue;const t=(.5-v[a])/(v[b]-v[a]),A=corner[a],B=corner[b];
+   x+=A[0]+(B[0]-A[0])*t;y+=A[1]+(B[1]-A[1])*t;z+=A[2]+(B[2]-A[2])*t;n++}
+  if(n){vid[p]=V.length/3;V.push(x0+(i+x/n)*s,y0+(j+y/n)*s,z0+(k+z/n)*s)}}
+ for(let k=1;k<nz-1;k++)for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const p=i+nx*(j+ny*k),a=f[p]>.5;
+  for(let d=0;d<3;d++){if(a===(f[p+st[d]]>.5))continue;const u=st[(d+1)%3],v=st[(d+2)%3];
+   let q=[vid[p-u-v],vid[p-v],vid[p],vid[p-u]];if(!a)q.reverse();T.push(q[0],q[1],q[2],q[0],q[2],q[3])}}
+ const tri=new Float32Array(T.length*3);T.forEach((t,i)=>tri.set(V.slice(t*3,t*3+3),i*3));return tri}
+
+/* ---------- Vorschau ---------- */
+const cv=$('view'),gl=cv.getContext('webgl');let yaw=.7,pitch=.35,count=0,loc;
+if(gl){const P=gl.createProgram();for(const[t,src]of[[gl.VERTEX_SHADER,'attribute vec3 p,n;uniform mat3 r;varying vec3 N;void main(){vec3 q=r*p;N=r*n;gl_Position=vec4(q.x,q.y,-q.z*.3,1.);}'],
+ [gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 N;void main(){float l=max(dot(normalize(N),normalize(vec3(.4,.6,.7))),0.);gl_FragColor=vec4(vec3(.12,.45,.56)*(.45+.75*l),1.);}']]){const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);gl.attachShader(P,s)}
+ gl.linkProgram(P);gl.useProgram(P);loc={p:gl.getAttribLocation(P,'p'),n:gl.getAttribLocation(P,'n'),r:gl.getUniformLocation(P,'r'),vb:gl.createBuffer()};gl.enable(gl.DEPTH_TEST)}
+/* Maßstab je Achse (mm pro Modelleinheit). Breite ist immer die längere waagerechte Seite. */
+function scales(tri){const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<tri.length;i++){const a=i%3;if(tri[i]<lo[a])lo[a]=tri[i];if(tri[i]>hi[a])hi[a]=tri[i]}
+ const e=hi.map((v,i)=>v-lo[i]),l=e[0]>=e[2]?0:2,s=2-l,k=[0,0,0];k[1]=(+$('mm').value>0?+$('mm').value:100)/e[1];
+ k[l]=+$('mmB').value>0?+$('mmB').value/e[l]:k[1];k[s]=+$('mmT').value>0?+$('mmT').value/e[s]:k[1];
+ return{k,lo,hi,size:[e[l]*k[l],e[s]*k[s],e[1]*k[1]],l,s}}
+const cm=mm=>(mm/10).toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})+' cm';
+let box=null;
+for(const id of['mm','mmB','mmT'])$(id).oninput=()=>{if(mesh)show(mesh)};
+function show(tri){mesh=tri;const S=scales(tri),{k,lo,hi}=S;['sB','sT','sH'].forEach((id,i)=>$(id).textContent=cm(S.size[i]));if(!gl)return;
+ const ext=hi.map((v,i)=>(v-lo[i])*k[i]),sc=1.7/Math.hypot(...ext),data=new Float32Array(tri.length*2);
+ const pos=new Float32Array(tri.length);for(let i=0;i<tri.length;i++)pos[i]=(tri[i]-(lo[i%3]+hi[i%3])/2)*k[i%3]*sc;
+ box={h:ext.map(v=>v*sc/2),S};
+ for(let t=0;t<tri.length;t+=9){const a=[0,1,2].map(c=>pos[t+3+c]-pos[t+c]),b=[0,1,2].map(c=>pos[t+6+c]-pos[t+c]);
+  const n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  for(let v=0;v<3;v++)for(let c=0;c<3;c++){data[(t+v*3)*2+c]=pos[t+v*3+c];data[(t+v*3)*2+3+c]=n[c]}}
+ gl.bindBuffer(gl.ARRAY_BUFFER,loc.vb);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);count=tri.length/3;draw()}
+function draw(){if(!gl||!count)return;const px=Math.round(cv.clientWidth*Math.min(2,devicePixelRatio));if(cv.width!==px)cv.width=cv.height=px;
+ gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ const c=Math.cos(yaw),s=Math.sin(yaw),C=Math.cos(pitch),S=Math.sin(pitch);
+ gl.uniformMatrix3fv(loc.r,false,[c,s*S,-s*C, 0,C,S, s,-c*S,c*C]);
+ for(const[a,o]of[[loc.p,0],[loc.n,12]]){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,o)}
+ gl.drawArrays(gl.TRIANGLES,0,count);drawAxes(c,s,C,S)}
+/* Maßlinien an den drei Achsen */
+function drawAxes(c,s,C,S){const a=$('axes'),w=a.width=cv.width,h=a.height=cv.height,g=a.getContext('2d'),u=w/(cv.clientWidth||w),H=box.h;
+ const proj=p=>({x:(c*p[0]+s*p[2]+1)/2*w,y:(1-(s*S*p[0]+C*p[1]-c*S*p[2]))/2*h,z:-s*C*p[0]+S*p[1]+c*C*p[2]});
+ const floor=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>({x,z,q:proj([x*H[0],-H[1],z*H[2]])}));
+ const near=floor.reduce((m,f)=>f.q.z>m.q.z?f:m),left=floor.reduce((m,f)=>f.q.x<m.q.x?f:m);
+ const edge=(from,to,col,text)=>{const A=proj(from),B=proj(to);g.strokeStyle=col;g.lineWidth=3*u;g.beginPath();g.moveTo(A.x,A.y);g.lineTo(B.x,B.y);g.stroke();
+  g.font=`bold ${13*u}px system-ui`;const tw=g.measureText(text).width+10*u,x=Math.max(tw/2,Math.min(w-tw/2,(A.x+B.x)/2)),y=Math.max(11*u,Math.min(h-11*u,(A.y+B.y)/2));
+  g.fillStyle=col;g.fillRect(x-tw/2,y-10*u,tw,20*u);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(text,x,y)};
+ const S3=box.S,name=axis=>axis===S3.l?'Breite '+cm(S3.size[0]):'Tiefe '+cm(S3.size[1]),col=axis=>axis===S3.l?'#c2410c':'#2f7d32';
+ const n=[near.x*H[0],-H[1],near.z*H[2]];
+ edge(n,[-n[0],n[1],n[2]],col(0),name(0));edge(n,[n[0],n[1],-n[2]],col(2),name(2));
+ const l=[left.x*H[0],-H[1],left.z*H[2]];edge(l,[l[0],H[1],l[2]],'#6d28d9','Höhe '+cm(S3.size[2]))}
+let drag=null;cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.01;pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];draw()};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;addEventListener('resize',draw);
+
+/* ---------- Berechnen und Speichern ---------- */
+$('go').onclick=async()=>{busy=true;$('go').disabled=true;$('prog').hidden=false;$('prog').value=0;$('msg').textContent='Berechne …';await tick();
+ try{const tri=await reconstruct(photos,{elev:+$('elev').value,axis:+$('axis').value,tol:+$('tol').value,dir:+$('dir').value,zoom:+$('zoom').value,res:+$('res').value},v=>$('prog').value=v);
+  show(tri);$('msg').textContent='Dein Modell: '+(tri.length/9).toLocaleString('de-DE')+' Dreiecke';if(downloads)$('save').hidden=false}
+ catch(e){$('msg').textContent=e.message}
+ busy=false;$('prog').hidden=true;$('go').disabled=photos.length<8};
+function stl(tri){const{k,lo}=scales(tri),n=tri.length/9,buf=new ArrayBuffer(84+n*50),d=new DataView(buf);d.setUint32(80,n,true);
+ for(let t=0;t<n;t++)for(let v=0;v<3;v++){const i=t*9+v*3,o=84+t*50+12+v*12;
+  d.setFloat32(o,tri[i]*k[0],true);d.setFloat32(o+4,-tri[i+2]*k[2],true);d.setFloat32(o+8,(tri[i+1]-lo[1])*k[1],true)}
+ return buf}
+let downloads=null;
+(window.claude?.use?window.claude.use('downloads'):Promise.resolve({save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}})).then(d=>{downloads=d;
+ if(!d)$('savemsg').textContent='Speichern ist in dieser Ansicht nicht verfügbar. Öffne die App auf claude.ai.';
+ else if(photos.length&&$('msg').textContent.startsWith('Dein'))$('save').hidden=false});
+$('save').onclick=async()=>{const mm=+$('mm').value;if(!(mm>0)){$('savemsg').textContent='Gib eine Höhe größer als 0 ein.';return}
+ try{await downloads.save({filename:'scan.stl',data:stl(mesh)});$('savemsg').textContent='Gespeichert.'}
+ catch(e){$('savemsg').textContent=e.code==='declined'?'Speichern abgebrochen.':'Speichern hat nicht geklappt ('+e.code+').'}};
+
+/* ---------- Beispiel ---------- */
+(async()=>{const w=240,h=320,D=.75*h,phi=15*Math.PI/180,pts=[];
+ for(let x=-60;x<=90;x+=1.6)for(let y=-60;y<=60;y+=1.6)for(let z=-52;z<=52;z+=1.6){const r=Math.hypot(x,z),ring=Math.hypot(Math.hypot(x-50,y)-30,z);
+  if((r<52&&!(r<43&&y>-48))||(ring<9&&x>48))pts.push(x*.8,y*.8,z*.8)}
+ const views=[];for(let n=0;n<24;n++){const th=n*Math.PI/12,c=Math.cos(th),s=Math.sin(th),m=new Uint8Array(w*h);
+  for(let i=0;i<pts.length;i+=3){const xr=pts[i]*c+pts[i+2]*s,zr=pts[i+2]*c-pts[i]*s,y=pts[i+1],f=D/(D-y*Math.sin(phi)-zr*Math.cos(phi));
+   const u=Math.round(w/2+xr*f),v=Math.round(h/2-(y*Math.cos(phi)-zr*Math.sin(phi))*f);
+   for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)if(u+a>=0&&u+a<w&&v+b>=0&&v+b<h)m[(v+b)*w+u+a]=1}
+  views.push({w,h,m});if(n%6===5)await tick()}
+ const tri=await reconstruct(views,{elev:15,axis:0,tol:0,dir:1,zoom:1,res:96},()=>{});
+ if(!busy&&!mesh)show(tri)})();
+})();</script>
+</body>
+</html>
